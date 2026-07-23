@@ -1,3 +1,3 @@
-module github.com/rakyll/portmidi
+module github.com/pwburd/portmidi
 
-go 1.14
+go 1.22

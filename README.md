@@ -1,6 +1,6 @@
 # portmidi
-Want to output to an MIDI device or listen your MIDI device as an input? This
-package contains Go bindings for PortMidi. `libportmidi` (v. 217) is required as a dependency, it's available via apt-get and brew.
+Want to output to a MIDI device or listen to your MIDI device as an input? This
+package contains Go bindings for PortMidi. `libportmidi` (v. 217) is required as a dependency; it's available via apt-get and brew.
 
 ~~~ sh
 apt-get install libportmidi-dev
@@ -11,9 +11,9 @@ brew install portmidi
 Or, alternatively you can download the source and build it by yourself. See
 the instructions on [PortMidi homepage](http://portmedia.sourceforge.net/portmidi/).
 
-In order to start, go get this repository:
+To add this module to your project:
 ~~~ sh
-go get github.com/rakyll/portmidi
+go get github.com/pwburd/portmidi
 ~~~
 
 ## Usage
@@ -70,11 +70,14 @@ if err != nil {
 }
 
 // alternatively you can filter the input to listen
-// only a particular set of channels
-in.SetChannelMask(portmidi.Channel(1) | portmidi.Channel.(2))
-in.Read(1024) // will retrieve events from channel 1 and 2
+// only to a particular set of channels
+in.SetChannelMask(portmidi.ChannelMask(1, 2))
+in.Read(1024) // will retrieve events from channels 1 and 2
 
-// or alternatively listen events
+// filter out selected message types
+in.SetFilter(portmidi.FilterActive | portmidi.FilterClock)
+
+// or alternatively listen for events
 ch := in.Listen()
 event := <-ch
 ~~~

@@ -74,7 +74,7 @@ func CountDevices() int {
 	return int(C.Pm_CountDevices())
 }
 
-// Info returns the device info for the device indentified with deviceID.
+// Info returns the device info for the device identified with deviceID.
 // If deviceID is out of range, Info returns nil.
 func Info(deviceID DeviceID) *DeviceInfo {
 	info := C.Pm_GetDeviceInfo(C.PmDeviceID(deviceID))

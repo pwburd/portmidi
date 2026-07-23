@@ -5,7 +5,7 @@ import (
 	"log"
 	"time"
 
-	"github.com/rakyll/portmidi"
+	"github.com/pwburd/portmidi"
 )
 
 func ExampleStream_WriteShort() {
@@ -58,7 +58,7 @@ func ExampleStream_ReadSysExBytes() {
 		log.Fatal(err)
 	}
 
-	msg, err := in.Read(1024)
+	msg, err := in.ReadSysExBytes(1024)
 	if err != nil {
 		log.Fatal(err)
 	}

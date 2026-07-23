@@ -41,10 +41,50 @@ var (
 	ErrInputUnavailable  = errors.New("portmidi: input is unavailable")
 	ErrOutputUnavailable = errors.New("portmidi: output is unavailable")
 	ErrSysExOverflow     = errors.New("portmidi: SysEx message overflowed")
+	ErrEmptySysEx        = errors.New("portmidi: SysEx message is empty")
 )
 
-// Channel represent a MIDI channel. It should be between 1-16.
+// Channel represents a MIDI channel. It should be between 1 and 16.
+//
+// Deprecated: use ChannelMask to build masks for SetChannelMask.
 type Channel int
+
+// ChannelMask returns a PortMidi channel mask for the provided MIDI channels.
+// Channels should be between 1 and 16.
+func ChannelMask(channels ...int) int {
+	mask := 0
+	for _, channel := range channels {
+		mask |= 1 << channel
+	}
+	return mask
+}
+
+// Filter represents a PortMidi input filter mask.
+type Filter int
+
+const (
+	FilterActive            Filter = C.PM_FILT_ACTIVE
+	FilterSysEx             Filter = C.PM_FILT_SYSEX
+	FilterClock             Filter = C.PM_FILT_CLOCK
+	FilterPlay              Filter = C.PM_FILT_PLAY
+	FilterTick              Filter = C.PM_FILT_TICK
+	FilterFD                Filter = C.PM_FILT_FD
+	FilterUndefined         Filter = C.PM_FILT_UNDEFINED
+	FilterReset             Filter = C.PM_FILT_RESET
+	FilterRealtime          Filter = C.PM_FILT_REALTIME
+	FilterNote              Filter = C.PM_FILT_NOTE
+	FilterChannelAftertouch Filter = C.PM_FILT_CHANNEL_AFTERTOUCH
+	FilterPolyAftertouch    Filter = C.PM_FILT_POLY_AFTERTOUCH
+	FilterAftertouch        Filter = C.PM_FILT_AFTERTOUCH
+	FilterProgram           Filter = C.PM_FILT_PROGRAM
+	FilterControl           Filter = C.PM_FILT_CONTROL
+	FilterPitchBend         Filter = C.PM_FILT_PITCHBEND
+	FilterMTC               Filter = C.PM_FILT_MTC
+	FilterSongPosition      Filter = C.PM_FILT_SONG_POSITION
+	FilterSongSelect        Filter = C.PM_FILT_SONG_SELECT
+	FilterTune              Filter = C.PM_FILT_TUNE
+	FilterSystemCommon      Filter = C.PM_FILT_SYSTEMCOMMON
+)
 
 // Event represents a MIDI event.
 type Event struct {
@@ -65,6 +105,10 @@ type Stream struct {
 
 // NewInputStream initializes a new input stream.
 func NewInputStream(id DeviceID, bufferSize int64) (stream *Stream, err error) {
+	if info := Info(id); info == nil || !info.IsInputAvailable {
+		return nil, ErrInputUnavailable
+	}
+
 	var str *C.PmStream
 	errCode := C.Pm_OpenInput(
 		(*unsafe.Pointer)(unsafe.Pointer(&str)),
@@ -72,23 +116,21 @@ func NewInputStream(id DeviceID, bufferSize int64) (stream *Stream, err error) {
 	if errCode != 0 {
 		return nil, convertToError(errCode)
 	}
-	if info := Info(id); !info.IsInputAvailable {
-		return nil, ErrInputUnavailable
-	}
 	return &Stream{deviceID: id, pmStream: str}, nil
 }
 
 // NewOutputStream initializes a new output stream.
 func NewOutputStream(id DeviceID, bufferSize int64, latency int64) (stream *Stream, err error) {
+	if info := Info(id); info == nil || !info.IsOutputAvailable {
+		return nil, ErrOutputUnavailable
+	}
+
 	var str *C.PmStream
 	errCode := C.Pm_OpenOutput(
 		(*unsafe.Pointer)(unsafe.Pointer(&str)),
 		C.PmDeviceID(id), nil, C.int32_t(bufferSize), nil, nil, C.int32_t(latency))
 	if errCode != 0 {
 		return nil, convertToError(errCode)
-	}
-	if info := Info(id); !info.IsOutputAvailable {
-		return nil, ErrOutputUnavailable
 	}
 	return &Stream{deviceID: id, pmStream: str}, nil
 }
@@ -98,7 +140,11 @@ func (s *Stream) Close() error {
 	if s.pmStream == nil {
 		return nil
 	}
-	return convertToError(C.Pm_Close(unsafe.Pointer(s.pmStream)))
+	if err := convertToError(C.Pm_Close(unsafe.Pointer(s.pmStream))); err != nil {
+		return err
+	}
+	s.pmStream = nil
+	return nil
 }
 
 // Abort aborts the MIDI stream.
@@ -114,6 +160,9 @@ func (s *Stream) Write(events []Event) error {
 	size := len(events)
 	if size > maxEventBufferSize {
 		return ErrMaxBuffer
+	}
+	if size == 0 {
+		return nil
 	}
 	buffer := make([]C.PmEvent, size)
 	for i, evt := range events {
@@ -138,12 +187,15 @@ func (s *Stream) WriteShort(status int64, data1 int64, data2 int64) error {
 
 // WriteSysExBytes writes a system exclusive MIDI message given as a []byte to the output stream.
 func (s *Stream) WriteSysExBytes(when Timestamp, msg []byte) error {
+	if len(msg) == 0 {
+		return ErrEmptySysEx
+	}
 	return convertToError(C.Pm_WriteSysEx(unsafe.Pointer(s.pmStream), C.PmTimestamp(when), (*C.uchar)(unsafe.Pointer(&msg[0]))))
 }
 
 // WriteSysEx writes a system exclusive MIDI message given as a string of hexadecimal characters to
 // the output stream. The string must only consist of hex digits (0-9A-F) and optional spaces. This
-// function is case-insenstive.
+// function is case-insensitive.
 func (s *Stream) WriteSysEx(when Timestamp, msg string) error {
 	buf, err := hex.DecodeString(strings.Replace(msg, " ", "", -1))
 	if err != nil {
@@ -159,6 +211,11 @@ func (s *Stream) WriteSysEx(when Timestamp, msg string) error {
 // from channel 1 and 10.
 func (s *Stream) SetChannelMask(mask int) error {
 	return convertToError(C.Pm_SetChannelMask(unsafe.Pointer(s.pmStream), C.int(mask)))
+}
+
+// SetFilter filters incoming messages from the stream.
+func (s *Stream) SetFilter(filter Filter) error {
+	return convertToError(C.Pm_SetFilter(unsafe.Pointer(s.pmStream), C.int32_t(filter)))
 }
 
 // Reads from the input stream, the max number events to be read are
@@ -235,6 +292,9 @@ func (s *Stream) ReadSysExBytes(max int) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	if len(evt) == 0 {
+		return nil, nil
+	}
 	return evt[0].SysEx, nil
 }
 
@@ -248,7 +308,7 @@ func (s *Stream) Listen() <-chan Event {
 			time.Sleep(10 * time.Millisecond)
 			events, err := s.Read(maxEventBufferSize)
 			// Note: It's not very reasonable to push sliced data into
-			// a channel, several perf penalities there are.
+			// a channel; there are several performance penalties.
 			// This function is added as a handy utility.
 			if err != nil {
 				continue
@@ -269,5 +329,3 @@ func (s *Stream) Poll() (bool, error) {
 	}
 	return poll > 0, nil
 }
-
-// TODO: add bindings for Pm_SetFilter
